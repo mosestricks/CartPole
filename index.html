@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CartPole · Reinforcement Learning Playground</title>
+<link rel="stylesheet" href="styles.css?v=5" />
+</head>
+<body>
+  <header>
+    <h1>🛒 CartPole — Reinforcement Learning Playground</h1>
+    <p class="subtitle">
+      The classic RL benchmark. An agent learns, by trial and error, to balance
+      a pole on a moving cart using <strong>tabular Q-learning</strong>.
+      The math is documented in <code>MATH.md</code> &amp; <code>README.md</code>.
+    </p>
+  </header>
+
+  <main>
+    <!-- LEFT: the live simulation -->
+    <section class="panel viz">
+      <div class="panel-title">Live agent</div>
+      <canvas id="cartCanvas" width="640" height="460"></canvas>
+
+      <div class="player-row">
+        <button id="btnPlayPause" class="btn">⏸ Pause</button>
+        <button id="btnNewStart" class="btn">🎲 New random start</button>
+        <label class="speed-ctrl">speed
+          <select id="speedSelect">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+        </label>
+        <div class="live-stat">steps survived:
+          <span id="statLiveSteps" class="mono">0</span> / 500</div>
+      </div>
+
+      <!-- The version slider (requirement #4) -->
+      <div class="slider-block">
+        <label for="versionSlider">⏱ Training-version slider — scrub through saved policies</label>
+        <input type="range" id="versionSlider" min="0" max="0" value="0" step="1" />
+        <div id="sliderLabel" class="slider-label mono">Version 0 / 0 · untrained</div>
+        <p class="hint">
+          Each notch is a frozen copy of the agent's brain saved during training.
+          Drag it to watch how balancing skill improves as training progresses.
+        </p>
+      </div>
+    </section>
+
+    <!-- RIGHT: controls + stats + curve -->
+    <section class="panel controls">
+      <div class="panel-title">Training control</div>
+
+      <div class="control-grid">
+        <label>Episodes to train
+          <input type="number" id="episodesInput" value="2000" min="1" max="100000" step="100" />
+        </label>
+        <label>Snapshot every (episodes)
+          <input type="number" id="snapEvery" value="100" min="1" max="10000" step="10" />
+        </label>
+        <label>Learning rate α
+          <input type="number" id="alphaInput" value="0.1" min="0.001" max="1" step="0.01" />
+        </label>
+        <label>Discount γ
+          <input type="number" id="gammaInput" value="0.99" min="0.5" max="0.999" step="0.001" />
+        </label>
+        <label>Random seed
+          <input type="number" id="seedInput" value="12345" min="0" step="1" />
+        </label>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnTrain" class="btn primary">Train</button>
+        <button id="btnReset" class="btn">↺ Reset learning</button>
+      </div>
+
+      <div id="progressWrap" class="progress-wrap" style="display:none">
+        <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+        <div id="progressText" class="mono progress-text">Training…</div>
+      </div>
+
+      <div class="panel-title">Stats</div>
+      <div class="stats-grid">
+        <div class="stat"><span class="stat-num mono" id="statEpisodes">0</span><span class="stat-lbl">episodes trained</span></div>
+        <div class="stat"><span class="stat-num mono" id="statBest">0</span><span class="stat-lbl">best episode reward</span></div>
+        <div class="stat"><span class="stat-num mono" id="statStates">0</span><span class="stat-lbl">discrete states seen</span></div>
+        <div class="stat"><span class="stat-num mono" id="statEpsilon">—</span><span class="stat-lbl">current ε (explore)</span></div>
+        <div class="stat"><span class="stat-num mono" id="statVersion">0 ep</span><span class="stat-lbl">selected version</span></div>
+      </div>
+
+      <div class="panel-title">Learning curve</div>
+      <canvas id="curveCanvas" width="420" height="180"></canvas>
+      <p class="hint">
+        Blue line = reward per episode (smoothed). It should climb toward 500
+        (the survival cap). Orange dots mark where versions were snapshotted.
+      </p>
+    </section>
+  </main>
+
+  <section class="panel math-summary">
+    <div class="panel-title">The math in one screen</div>
+    <div class="math-cols">
+      <div>
+        <h3>The world (CartPole MDP)</h3>
+        <ul>
+          <li><b>State</b> s = (x, ẋ, θ, θ̇): cart position &amp; velocity, pole angle &amp; angular velocity.</li>
+          <li><b>Actions</b> a ∈ {push left, push right} with fixed force ±10 N.</li>
+          <li><b>Reward</b> r = +1 for every step the pole stays up (so: survive longer ⇒ more reward).</li>
+          <li><b>Done</b> when |θ| &gt; 12°, |x| &gt; 2.4 m, or 500 steps reached.</li>
+          <li><b>Dynamics</b> integrated with semi-implicit Euler at τ = 0.02 s (50 Hz).</li>
+        </ul>
+      </div>
+      <div>
+        <h3>The learning rule (Q-learning)</h3>
+        <p class="eq">Q(s,a) ← Q(s,a) + α · [ r + γ·max<sub>a′</sub> Q(s′,a′) − Q(s,a) ]</p>
+        <ul>
+          <li><b>α</b> learning rate — step size toward the new estimate.</li>
+          <li><b>γ</b> discount — weight on future vs. immediate reward.</li>
+          <li><b>TD error</b> = the bracket: surprise between old &amp; refreshed estimate.</li>
+          <li><b>ε-greedy</b>: act randomly with prob. ε (explore), else greedily (exploit). ε &amp; α both decay over episodes.</li>
+          <li>Continuous state is <b>discretized</b> into bins (1×1×6×12 — we ignore cart x &amp; ẋ, focus on the pole) so a finite table suffices.</li>
+          <li><b>Reward shaping</b>: a −10 penalty on early failure makes learning fast &amp; stable.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="hint">Full derivation, including the equations of motion, is in <code>MATH.md</code>.</p>
+  </section>
+
+  <footer>
+    <p>Tabular Q-learning · no dependencies · open <code>index.html</code> directly or serve with <code>python3 -m http.server</code>.</p>
+  </footer>
+
+  <script src="js/cartpole.js?v=4"></script>
+  <script src="js/agent.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
+</body>
+</html>
